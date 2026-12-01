@@ -21,6 +21,9 @@ h1{font-size:22px;margin:8px 0 2px}
 .step{font-size:13px;color:var(--pri);font-weight:700;margin-bottom:6px}
 .pick{display:block;text-align:center;padding:22px 12px;border:2px dashed var(--line);border-radius:12px;font-size:17px;font-weight:600;cursor:pointer}
 .pick input{display:none}
+.drophint{display:block;font-size:13px;font-weight:400;color:var(--sub);margin-top:6px}
+body.dragging .pick{border-color:var(--pri);background:color-mix(in srgb,var(--pri) 12%,transparent)}
+body.dragging::after{content:'여기에 놓으면 파일이 들어가요';position:fixed;inset:12px;border:3px dashed var(--pri);border-radius:18px;background:rgba(31,111,92,.12);display:flex;align-items:center;justify-content:center;font-size:22px;font-weight:700;color:var(--pri);pointer-events:none;z-index:20}
 .files{color:var(--sub);font-size:13px;margin-top:8px;word-break:break-all}
 .frow{display:flex;align-items:center;gap:8px;padding:8px 0;border-top:1px solid var(--line);color:var(--ink);font-size:14px}
 .frow .fname{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -103,6 +106,7 @@ button:disabled{opacity:.45}
   <section class="card">
     <div class="step">1. 파일 고르기</div>
     <label class="pick">📄 PDF 또는 사진 고르기 (여러 개 가능)
+      <span class="drophint" id="dropHint" hidden>또는 파일을 이 화면에 끌어다 놓으세요</span>
       <input id="file" type="file" accept="application/pdf,image/*" multiple>
     </label>
     <div class="files" id="files"></div>
@@ -175,8 +179,18 @@ if(isInApp){
   const chrome='<h4>안드로이드 · 크롬</h4><ol><li>오른쪽 위 <b>⋮</b> 누르기</li><li>메뉴를 아래로 내려서 <b>설치 및 바로가기 만들기</b> 누르기<br><small>(크롬 버전에 따라 <b>홈 화면에 추가</b>로 보일 수 있어요)</small></li><li>두 가지 중 <b>바로가기 만들기</b> 고르기<br><small>("페이지를 앱으로 설치"는 고르지 마세요)</small></li><li><b>추가</b> 누르기 → 홈 화면에 아이콘이 생겨요</li></ol>';
   const samsung='<h4>안드로이드 · 삼성 인터넷</h4><ol><li>오른쪽 아래 <b>≡</b> 누르기</li><li><b>현재 페이지 추가</b> → <b>홈 화면</b> 누르기</li></ol>';
   const safari='<h4>아이폰 · 사파리</h4><ol><li>아래쪽 <b>공유 버튼(□↑)</b> 누르기</li><li>목록을 올려 <b>홈 화면에 추가</b> 누르기</li><li>오른쪽 위 <b>추가</b> 누르기</li></ol>';
-  body.innerHTML=(isIOS?safari:isAndroid?(/SamsungBrowser/i.test(UA)?samsung+chrome:chrome+samsung):chrome+samsung+safari)
-    +'<p class="hint">카톡 안에서는 이 메뉴가 없어요. 먼저 크롬/사파리로 열어 주세요.</p>';
+  const isPC=!isAndroid&&!isIOS,isEdge=/Edg\//.test(UA);
+  const pcChrome='<h4>PC · 크롬</h4><ol><li>오른쪽 위 <b>⋮</b> 누르기</li><li><b>전송, 저장, 공유</b> → <b>바로가기 만들기…</b> 누르기</li><li>이름 확인 후 <b>만들기</b> 누르기 → 바탕 화면에 아이콘이 생겨요</li></ol>';
+  const pcEdge='<h4>PC · 엣지</h4><ol><li>오른쪽 위 <b>⋯</b> 누르기</li><li><b>기타 도구</b> → <b>작업 표시줄에 고정</b> 누르기</li><li>아래 작업 표시줄의 아이콘으로 바로 열려요</li></ol>';
+  const pcAny='<h4>가장 쉬운 방법 (모든 브라우저)</h4><ol><li>이 화면에서 <b>Ctrl + D</b> 누르기 → 즐겨찾기에 저장</li></ol>';
+  if(isPC){
+    document.querySelector('#howto summary').textContent='🖥 PC 바탕 화면에 바로가기 만드는 법';
+    body.innerHTML=(isEdge?pcEdge+pcChrome:pcChrome+pcEdge)+pcAny
+      +'<h4>PC에서 인쇄할 때</h4><ol><li><b>🖨 바로 인쇄</b> 누르기</li><li>용지 <b>A4</b>, 여백 <b>없음</b>(또는 기본), 배율 <b>기본</b>으로 두고 인쇄</li></ol>';
+  }else{
+    body.innerHTML=(isIOS?safari:/SamsungBrowser/i.test(UA)?samsung+chrome:chrome+samsung)
+      +'<p class="hint">카톡 안에서는 이 메뉴가 없어요. 먼저 크롬/사파리로 열어 주세요.</p>';
+  }
   if(standalone)document.getElementById('howto').hidden=true;
   // app icon (used by "add to home screen")
   const c=document.createElement('canvas');c.width=c.height=192;const x=c.getContext('2d');
@@ -201,6 +215,18 @@ function setProg(f,msg){$('prog').style.width=Math.round(f*100)+'%'; if(msg!=nul
 
 // ---------- loading ----------
 $('file').addEventListener('change',e=>loadFiles([...e.target.files]));
+// drag & drop (PC): drop files anywhere on the page
+if(!isAndroid&&!isIOS)$('dropHint').hidden=false;
+let dragDepth=0;
+const hasFiles=e=>e.dataTransfer&&[...e.dataTransfer.types].includes('Files');
+document.addEventListener('dragenter',e=>{if(!hasFiles(e))return;e.preventDefault();dragDepth++;document.body.classList.add('dragging');});
+document.addEventListener('dragover',e=>{if(!hasFiles(e))return;e.preventDefault();e.dataTransfer.dropEffect='copy';});
+document.addEventListener('dragleave',e=>{if(!hasFiles(e))return;if(--dragDepth<=0){dragDepth=0;document.body.classList.remove('dragging');}});
+document.addEventListener('drop',e=>{if(!hasFiles(e))return;e.preventDefault();dragDepth=0;document.body.classList.remove('dragging');
+  const fs=[...e.dataTransfer.files].filter(f=>f.type==='application/pdf'||/\.pdf$/i.test(f.name)||f.type.startsWith('image/'));
+  if(!fs.length){alert('PDF나 사진 파일만 넣을 수 있어요.');return;}
+  if(busy){alert('지금 처리 중이에요. 끝난 뒤 다시 넣어 주세요.');return;}
+  loadFiles(fs);window.scrollTo({top:0,behavior:'smooth'});});
 window.__loadFiles=loadFiles; // for testing
 
 async function loadFiles(files){
